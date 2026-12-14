@@ -169,7 +169,8 @@ const nextLoad = computed(() => roundToIncrement(loadForReps(oneRM.value, target
 const plateTarget = ref(null)
 const bar = ref(state.data.profile.bar ?? DEFAULT_BAR[unit.value])
 // Common bars down to 0 (an EZ bar or a handle whose weight you don't know or don't count)
-const barOptions = computed(() => barChoices(unit.value, state.data.profile.bar).map(v => ({ label: `${v} ${unit.value}`, value: v })))
+// Your barbell, and the EZ / Smith bars you've set in Settings
+const barOptions = computed(() => barChoices(unit.value, [state.data.profile.bar, ...Object.values(state.data.profile.bars || {})]).map(v => ({ label: `${v} ${unit.value}`, value: v })))
 const allPlates = computed(() => DEFAULT_PLATES[unit.value])
 // Your plates are saved (profile.plates) and used for barbell suggestions in workouts too
 const platesOn = computed(() => platesFor(state.data.profile))

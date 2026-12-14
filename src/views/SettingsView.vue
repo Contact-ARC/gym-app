@@ -270,6 +270,7 @@
       <div class="row eq-all">
         <button class="btn btn-sm btn-soft" @click="setAllEquip(true)">{{ t('All on') }}</button>
         <button class="btn btn-sm btn-soft" @click="setAllEquip(false)">{{ t('All off') }}</button>
+        <button class="btn btn-sm btn-soft" :title="t('Dumbbells, bands, a pull-up bar, a step and a ball')" @click="setHomeEquip"><Icon name="home" :size="16" />{{ t('At home') }}</button>
       </div>
       <div class="group sheet-group">
       <div v-for="(label, tag) in EQUIPMENT" :key="tag" class="group-row">
@@ -288,9 +289,21 @@
       <div class="group-row col">
         <div>
           <div>{{ t('Barbell weight') }}</div>
-          <div class="t-tiny t-muted">{{ t('Used by the plate and warm-up tools, and for barbell weight suggestions. 0 for an EZ bar or handle you don\'t count.') }}</div>
+          <div class="t-tiny t-muted">{{ t('Used by the plate and warm-up tools, and for barbell weight suggestions. 0 if you don\'t count the bar.') }}</div>
         </div>
         <Segmented :model-value="p.bar" :options="barChoices(p.unit, p.bar).map(v => ({ label: `${v} ${p.unit}`, value: v }))" :label="t('Barbell weight')" @update:model-value="v => { p.bar = v; persist() }" />
+      </div>
+      <!-- 0.17: EZ bar and Smith machine. 0 = you log the plates only (don't know it); set it if you do -->
+      <div v-for="b in otherBars" :key="b.key" class="group-row">
+        <div class="grow">
+          <div>{{ b.label }}</div>
+          <div class="t-tiny t-muted">{{ (p.bars?.[b.key] || 0) > 0 ? t('Counted in the weight you log.') : t('0: you log the plates only. Set it if you know the bar\'s weight.') }}</div>
+        </div>
+        <Stepper
+          :model-value="p.bars?.[b.key] || 0" :step="p.unit === 'lb' ? 1 : 0.5" :min="0" :max="p.unit === 'lb' ? 60 : 30"
+          :decimals="p.unit !== 'lb'" size="md" class="mini"
+          @update:model-value="v => setBar(b.key, v)"
+        />
       </div>
       <div v-for="row in incRows" :key="row.key" class="group-row">
         <div class="grow">
@@ -388,7 +401,7 @@ import {
   finishedSessions, hasBeginnerTrack, manifest, switchGym, resetGymUnits
 } from '../store.js'
 import { APP_VERSION, DEFAULT_ROUTINES_URL } from '../config.js'
-import { DEFAULT_INCREMENTS, DEFAULT_BAR, convertLoad, EQUIPMENT, barChoices } from '../lib/training.js'
+import { DEFAULT_INCREMENTS, DEFAULT_BAR, convertLoad, EQUIPMENT, HOME_EQUIPMENT, barChoices } from '../lib/training.js'
 import { activeGyms, currentGymId, gymName, gymColours, swatch } from '../lib/climbing.js'
 import GymSheet from '../ui/GymSheet.vue'
 import AccountCard from '../ui/AccountCard.vue'
@@ -474,6 +487,12 @@ const incRows = computed(() => {
 
 // ── Gyms ──
 const gymList = computed(() => activeGyms(state.data.settings))
+// Bars other than the barbell (0.17): their weight at this gym, 0 when you don't count it
+const otherBars = computed(() => [{ key: 'ez', label: t('EZ bar weight') }, { key: 'smith', label: t('Smith machine bar weight') }])
+function setBar (key, v) {
+  state.data.profile.bars = { ...(state.data.profile.bars || {}), [key]: Math.max(0, Number(v) || 0) }
+  persist()
+}
 const hereId = computed(() => currentGymId(state.data.settings))
 const hereName = computed(() => gymName(gymList.value.find(g => g.id === hereId.value)))
 const usesColours = (g) => g.boulder === 'colour' || g.route === 'colour'
@@ -496,6 +515,16 @@ function setEquip (tag, on) {
 function setAllEquip (on) {
   for (const tag of Object.keys(EQUIPMENT)) {
     if (on) delete state.data.settings.equipment[tag]
+    else state.data.settings.equipment[tag] = false
+  }
+  persist()
+}
+
+// A home gym in one tap: dumbbells, bands, a pull-up bar, a step and a ball (bodyweight needs nothing)
+function setHomeEquip () {
+  const home = new Set(HOME_EQUIPMENT)
+  for (const tag of Object.keys(EQUIPMENT)) {
+    if (home.has(tag)) delete state.data.settings.equipment[tag]
     else state.data.settings.equipment[tag] = false
   }
   persist()
@@ -548,6 +577,9 @@ function onUnit (u) {
   const prof = state.data.profile
   prof.increments = { ...DEFAULT_INCREMENTS[u] }
   prof.bar = DEFAULT_BAR[u]
+  // EZ and Smith bars: the same bar in the other unit, to the nearest 0.5 kg / 1 lb
+  const from = u === 'kg' ? 'lb' : 'kg'
+  prof.bars = Object.fromEntries(Object.entries(prof.bars || {}).map(([k, v]) => [k, v > 0 ? Math.round(convertLoad(v, from, u) * (u === 'kg' ? 2 : 1)) / (u === 'kg' ? 2 : 1) : 0]))
   prof.plates = null // plate sizes are per unit
   prof.machineSteps = {} // so are stack plates
   resetGymUnits() // and the same at your other gyms
@@ -737,7 +769,7 @@ async function copyDebug () {
 .ab-note { margin-top: 10px; }
 .mt-card { margin-top: 10px; }
 .sheet-group { margin-top: 12px; }
-.eq-all { gap: 8px; margin-top: 4px; }
+.eq-all { gap: 8px; margin-top: 4px; flex-wrap: wrap; }
 .data-note { gap: 8px; align-items: flex-start; margin: 0 0 10px; }
 .mt-card p { margin-top: 4px; }
 .csv { margin-top: 8px; }

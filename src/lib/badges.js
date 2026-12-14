@@ -109,12 +109,13 @@ const minutesOf = (s) => (s.finishedAt ? (new Date(s.finishedAt) - new Date(s.st
  * @param {Array} p.sleep [{ date, minutes }] sleep per night, by the day you woke up
  * @param {Array} p.others [{ date }] workouts other apps or a watch recorded
  * @param {boolean} p.healthUsed Health Connect is (or was) connected: shows the activity badges
+ * @param {Array} p.outside workouts from other apps that count toward the streak ({ startedAt }, lib/outside.js)
  * @returns {{ [id]: { level, count, value, next, first, last, dates } }}
  *   level: tiers reached (level badges); count: times earned (feats; for level badges = level)
  *   value: where you are now (workouts done, best streak, heaviest bench in your unit, best ratio…)
  *   next: the next threshold (null at the top); dates: when each level was reached, or each feat earned
  */
-export function evaluateBadges ({ sessions, unit = 'kg', lifts = {}, bodyweights = [], weekTarget = 3, challengeDates = [], goalDates = [], streakMin = STREAK_MIN, steps = [], sleep = [], others = [], healthUsed = false }) {
+export function evaluateBadges ({ sessions, unit = 'kg', lifts = {}, bodyweights = [], weekTarget = 3, challengeDates = [], goalDates = [], streakMin = STREAK_MIN, steps = [], sleep = [], others = [], healthUsed = false, outside = [] }) {
   const list = finished(sessions)
   const records = recordsBySession(sessions, unit)
   const bws = [...bodyweights].filter(b => b?.kg > 0 && b.date).sort((a, b) => a.date.localeCompare(b.date))
@@ -158,6 +159,7 @@ export function evaluateBadges ({ sessions, unit = 'kg', lifts = {}, bodyweights
 
   for (const s of list) {
     const date = dayOf(s.startedAt)
+    const wk = weekKey(s.startedAt)
     const start = new Date(s.startedAt)
     const sets = (s.sets || []).filter(isWorkSet)
     n++
@@ -169,17 +171,6 @@ export function evaluateBadges ({ sessions, unit = 'kg', lifts = {}, bodyweights
     recTotal += rec
     bump('records', recTotal, date)
     if (rec >= FEAT_RULES.recordDay) featDates.recordDay.push(date)
-
-    // Weekly: streak and perfect weeks
-    const wk = weekKey(s.startedAt)
-    weekCount[wk] = (weekCount[wk] || 0) + 1
-    if (weekCount[wk] === Math.max(1, minOf(wk))) {
-      const prevWeek = lastWeek && weekKey(new Date(new Date(wk + 'T12:00:00').getTime() - 7 * 86400000))
-      run = lastWeek && prevWeek === lastWeek ? run + 1 : 1
-      lastWeek = wk
-      bump('streak', run, date)
-    }
-    if (weekCount[wk] === Math.max(2, weekTarget) && !perfect.has(wk)) { perfect.add(wk); featDates.perfectWeek.push(date) }
 
     // Volume and variety
     const kgLifted = sessionVolume(s, 'kg')
@@ -257,6 +248,21 @@ export function evaluateBadges ({ sessions, unit = 'kg', lifts = {}, bodyweights
 
     // Active calories your watch saw during the workout
     if (s.kcal > 0) { kcal += s.kcal; bump('kcal', kcal, date) }
+  }
+
+  // Weekly: streak and perfect weeks, from your workouts plus the runs, rides… from other apps that count (0.16.2)
+  const weekly = [...list.map(s => s.startedAt), ...outside.filter(o => o?.startedAt).map(o => o.startedAt)].sort()
+  for (const at of weekly) {
+    const date = dayOf(at)
+    const wk = weekKey(at)
+    weekCount[wk] = (weekCount[wk] || 0) + 1
+    if (weekCount[wk] === Math.max(1, minOf(wk))) {
+      const prevWeek = lastWeek && weekKey(new Date(new Date(wk + 'T12:00:00').getTime() - 7 * 86400000))
+      run = lastWeek && prevWeek === lastWeek ? run + 1 : 1
+      lastWeek = wk
+      bump('streak', run, date)
+    }
+    if (weekCount[wk] === Math.max(2, weekTarget) && !perfect.has(wk)) { perfect.add(wk); featDates.perfectWeek.push(date) }
   }
 
   // Weigh-ins (not the bodyweight from your profile, which has no date)

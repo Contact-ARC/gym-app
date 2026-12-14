@@ -33,6 +33,7 @@
               <span class="t-num dn">{{ d.day }}</span>
               <span class="dots">
                 <span v-for="s in d.sessions.slice(0, 3)" :key="s.id" class="dot" :style="dotStyle(s)" />
+                <span v-if="outsideDays.has(d.key) && d.sessions.length < 3" class="dot dot-out" :title="t('A workout from another app')" />
               </span>
             </button>
           </div>
@@ -58,6 +59,7 @@
                 <div class="t-h3 truncate">{{ otherTitle(w) }}</div>
                 <div class="t-small t-muted">{{ t('{n} min', { n: fmtMins(w.minutes) }) }} · {{ t('from {app}', { app: sourceName(w.source) || 'Health Connect' }) }}</div>
               </div>
+              <span v-if="counts(w)" class="pill streak-pill" :title="t('Counts toward your streak')"><Icon name="fire" :size="14" />{{ t('Streak') }}</span>
             </div>
           </div>
         </section>
@@ -78,6 +80,7 @@
                 <div class="t-h3 truncate">{{ otherTitle(w) }}</div>
                 <div class="t-small t-muted">{{ when(w.start) }}, {{ t('{n} min', { n: fmtMins(w.minutes) }) }} · {{ sourceName(w.source) || 'Health Connect' }}</div>
               </div>
+              <span v-if="counts(w)" class="pill streak-pill" :title="t('Counts toward your streak')"><Icon name="fire" :size="14" />{{ t('Streak') }}</span>
             </div>
           </div>
           <button v-if="others.length > 4" class="btn btn-ghost btn-sm" @click="showOthers = !showOthers">{{ showOthers ? t('Show fewer') : t('Show all {n}', { n: others.length }) }}</button>
@@ -107,12 +110,13 @@ import Icon from '../ui/Icon.vue'
 import PlateBadge from '../ui/PlateBadge.vue'
 import Segmented from '../ui/Segmented.vue'
 import { dayPlate } from '../ui/plates.js'
-import { state, finishedSessions } from '../store.js'
+import { state, finishedSessions, outsideWorkouts } from '../store.js'
 import { dayTitle, monthName, fmtDate, fmtMins, sessionTitle } from '../lib/format.js'
 import { dateKey } from '../lib/training.js'
 import { calendarMonth, shiftMonth, monthKey, sessionMinutes, workSets, addDays, weekStart } from '../lib/stats.js'
 import { t, tn, locale } from '../i18n/index.js'
 import { healthSettings, healthOn } from '../lib/health.js'
+import { countsOutside, outsideKinds } from '../lib/outside.js'
 import { sourceName } from '../lib/healthRecords.js'
 
 const router = useRouter()
@@ -155,6 +159,8 @@ const selectedSessions = computed(() => finishedSessions.value.filter(s => dateK
 const others = computed(() => (healthOn.value && healthSettings.value.read ? healthSettings.value.others || [] : []))
 const selectedOthers = computed(() => others.value.filter(w => w.date === selected.value))
 const showOthers = ref(false)
+// Counts toward the streak and weekly goal (0.16.2)
+const counts = (w) => countsOutside(w, outsideKinds(state.data.settings))
 const OTHER_NAMES = {
   running: 'Run', treadmill: 'Treadmill run', walking: 'Walk', hiking: 'Hike', biking: 'Ride', bike: 'Indoor ride', swimming: 'Swim',
   rower: 'Rowing', strength: 'Strength training', hiit: 'HIIT', climbing: 'Climbing', yoga: 'Yoga', basketball: 'Basketball',
@@ -164,6 +170,8 @@ const OTHER_NAMES = {
 const otherTitle = (w) => w.title || t(OTHER_NAMES[w.type] || 'Workout')
 const selectedLabel = computed(() => (selected.value === state.today ? t('Today') : fmtDate(selected.value + 'T12:00:00')))
 
+// Days with a run, ride… from another app that counts toward the streak: an outlined dot (0.16.2)
+const outsideDays = computed(() => new Set(outsideWorkouts.value.map(o => o.startedAt.slice(0, 10))))
 const dotStyle = (s) => ({ background: dayPlate(s.dayIndex ?? -1).bg })
 const dayAria = (d) => d.sessions.length
   ? `${d.day}: ${d.sessions.map(s => sessionTitle(s)).join(', ')}`
@@ -209,8 +217,10 @@ const groups = computed(() => {
 .cal-day:active { background: var(--press); }
 .dots { display: flex; gap: 3px; height: 8px; margin-top: 5px; } /* clear of today's underline */
 .dot { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 1px var(--plate-ring); }
+.dot-out { box-shadow: inset 0 0 0 2px var(--ink-2); }
 .rest-day { margin: 0 4px; }
 .report-btn { margin-top: 20px; }
 .others { margin-top: 8px; }
 .oth-i { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--err-soft); color: var(--err); flex: 0 0 auto; }
+.streak-pill { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 </style>

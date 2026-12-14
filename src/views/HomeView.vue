@@ -141,8 +141,8 @@
       <h2 class="section-h">{{ t('This week') }}</h2>
       <div class="card card-pad week">
         <div class="week-row">
-          <div v-for="d in week" :key="d.key" class="wd" :class="{ on: d.on, today: d.today, future: d.future }">
-            <span class="wd-dot"><Icon v-if="d.on" name="checkBold" :size="16" /></span>
+          <div v-for="d in week" :key="d.key" class="wd" :class="{ on: d.on, out: d.out, today: d.today, future: d.future }" :title="d.out ? t('A workout from another app') : null">
+            <span class="wd-dot"><Icon v-if="d.out" name="run" :size="16" /><Icon v-else-if="d.on" name="checkBold" :size="16" /></span>
             <span class="wd-l">{{ d.label }}</span>
           </div>
         </div>
@@ -272,8 +272,7 @@ import { plateStyle } from '../ui/plates.js'
 import {
   state, routine, days, currentWeek, isDeloadWeek, todayPlan, updateAvailable, refreshRoutines,
   activeSession, exercisesById, startSession, startFreeSession, startClimbSession, finishedSessions, daysSinceBackup,
-  trackItem, streak, routineWarning, nextDay, nextDayIndex, routineReplaced, restoreRoutine, isPlanActive, dismissEditNotice, gymGaps
-} from '../store.js'
+  trackItem, streak, routineWarning, nextDay, nextDayIndex, routineReplaced, restoreRoutine, isPlanActive, dismissEditNotice, gymGaps, outsideWorkouts } from '../store.js'
 import { openUrl } from '../lib/native.js'
 import { prescription, relativeDay, dayTitle, weekdayDate, monthName, sessionTitle, planStatus, fmtNum, fmtHm } from '../lib/format.js'
 import { weeklyTarget } from '../lib/goals.js'
@@ -332,6 +331,8 @@ function restore () {
 // Monday-first week strip
 const week = computed(() => {
   const trained = new Set(finishedSessions.value.map(s => dateKey(s.startedAt)))
+  // A run or ride from another app that counts toward the streak (0.16.2): its own dot
+  const outside = new Set(outsideWorkouts.value.map(o => o.startedAt.slice(0, 10)))
   const today = new Date(); today.setHours(0, 0, 0, 0)
   const monday = new Date(today); monday.setDate(today.getDate() - ((today.getDay() + 6) % 7))
   return Array.from({ length: 7 }, (_, i) => {
@@ -340,7 +341,8 @@ const week = computed(() => {
     return {
       key,
       label: d.toLocaleDateString(locale(), { weekday: 'narrow' }).toUpperCase(),
-      on: trained.has(key),
+      on: trained.has(key) || outside.has(key),
+      out: !trained.has(key) && outside.has(key),
       today: key === dateKey(today),
       future: d > today
     }
@@ -446,6 +448,7 @@ function startFree () {
   background: var(--card-2); color: var(--paper);
 }
 .wd.on .wd-dot { background: var(--ink); }
+.wd.out .wd-dot { background: var(--card-2); color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
 .wd.today .wd-dot { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink-3); }
 .wd.future .wd-dot { background: transparent; border: 1.5px dashed var(--line); }
 .wd-l { font-size: 13px; font-weight: 600; color: var(--ink-2); }

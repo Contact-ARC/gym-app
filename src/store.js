@@ -4,6 +4,7 @@ import { loadData, saveData, emptyData, parseBackup, onSaveError } from './lib/s
 import { DEFAULT_ROUTINES_URL, SUPPORTED_ROUTINE_SCHEMA, APP_VERSION } from './config.js'
 import { pickActiveRoutine, compareVersions, dateKey, suggestNext, detectPRs, sessionVolume, resolvePlan, plannedSetsFor, applyTrack, canDoAtGym, gymBound, fmtLoad, DEFAULT_BAR, DEFAULT_INCREMENTS } from './lib/training.js'
 import { challengeProgress, weekStreak, STREAK_MIN } from './lib/stats.js'
+import { countedOutside, outsideKinds } from './lib/outside.js'
 import {
   buildDays, planDayView, parseKey, planActive, planExpired, makeUse, snapshotDay, reconcileEdit, applyEdits, withRefs,
   editedOldDay, planFromDays, sessionChanges, changesToOps, applyChangesToPlanDay, dayFromSession, opSwap, uid as rid
@@ -189,9 +190,14 @@ export function bumpChallenge (delta) {
 export const weeklyMin = computed(() => weeklyTarget(state.data.goals) || STREAK_MIN)
 /** The streak always needs 2 workouts a week (0.14: a weekly goal no longer raises it; it has its own run). */
 export const streakRule = computed(() => STREAK_MIN)
+// 0.16.2: runs, rides… from other apps (Health Connect) that count toward the streak and the weekly goal
+export const outsideWorkouts = computed(() => countedOutside(state.data.health?.otherLog, outsideKinds(state.data.settings)))
+/** Finished gym sessions plus the outside workouts that count: for the streak and the weekly goal only */
+export const weeklySessions = computed(() => [...state.data.sessions, ...outsideWorkouts.value])
+
 export const streak = computed(() => {
   const [y, m, d] = state.today.split('-').map(Number)
-  return weekStreak(state.data.sessions, new Date(y, m - 1, d, 12), streakRule.value)
+  return weekStreak(weeklySessions.value, new Date(y, m - 1, d, 12), streakRule.value)
 })
 
 /** Today's targets from the routine: week number, reps in reserve, deload, set changes. */
@@ -595,7 +601,7 @@ const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(toRaw(x))))
 function captureLift () {
   const p = state.data.profile
   return {
-    bar: p.bar, plates: clone(p.plates), increments: clone(p.increments), machineSteps: clone(p.machineSteps || {}),
+    bar: p.bar, bars: clone(p.bars || {}), plates: clone(p.plates), increments: clone(p.increments), machineSteps: clone(p.machineSteps || {}),
     equipment: clone(state.data.settings.equipment || {}), machineSettings: clone(state.data.machineSettings || {})
   }
 }
@@ -603,6 +609,7 @@ function applyLift (l = {}) {
   const p = state.data.profile
   const unit = p.unit || 'kg'
   p.bar = l.bar ?? DEFAULT_BAR[unit]
+  p.bars = clone(l.bars) || {} // EZ bar and Smith machine bar weights (0.17), 0 = not counted
   p.plates = clone(l.plates) ?? null
   p.increments = { ...DEFAULT_INCREMENTS[unit], ...(l.increments || {}) }
   p.machineSteps = clone(l.machineSteps) || {}
@@ -610,7 +617,7 @@ function applyLift (l = {}) {
   state.data.machineSettings = clone(l.machineSettings) || {}
 }
 /** A new gym starts with your bar, plates and weight jumps; all equipment; no machine settings yet. */
-const freshLift = (from) => ({ bar: from.bar, plates: clone(from.plates), increments: clone(from.increments), machineSteps: {}, equipment: {}, machineSettings: {} })
+const freshLift = (from) => ({ bar: from.bar, bars: {}, plates: clone(from.plates), increments: clone(from.increments), machineSteps: {}, equipment: {}, machineSettings: {} })
 function writeGymList (list, extra = {}) {
   const c = state.data.settings.climbing || {}
   state.data.settings.climbing = { ...c, gyms: list, legacyGymId: c.legacyGymId || currentGymId(state.data.settings), ...extra }
@@ -704,7 +711,7 @@ export function resetGymUnits () {
   const cur = currentGymId(state.data.settings)
   writeGymList(climbGyms(state.data.settings).map(g => {
     if (g.id === cur || !g.lift) return { ...g }
-    const { bar, plates, increments, machineSteps, ...keep } = g.lift
+    const { bar, bars, plates, increments, machineSteps, ...keep } = g.lift
     return { ...g, lift: { ...keep, machineSteps: {} } }
   }))
   persist()
@@ -1256,6 +1263,7 @@ export function hideCustomExercise (id, hidden = true) {
 
 export const goalCtx = computed(() => ({
   sessions: state.data.sessions,
+  outside: outsideWorkouts.value,
   entries: state.data.body.entries,
   profile: state.data.profile,
   lifts: state.data.settings.lifts,

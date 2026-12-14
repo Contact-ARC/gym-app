@@ -42,6 +42,12 @@ const EXTRA = [
   'Your data file was damaged, so the app loaded your automatic backup from {when}.', "Your data file couldn't be read. A copy was kept; import a backup from Settings if you have one.",
   'Last: {last}. Hit {hi} on every set with reps to spare → add {jump}, aim for {lo}+.', 'Last: {last}. Hit {hi} on every set → add {jump}, aim for {lo}+.',
   "There's no crew with that code. Check it with whoever sent it.", 'That code is already in use. Try again.', 'That crew is full (50 people).',
+  // 0.17: equipment label shown through a variable
+  'Resistance bands',
+  // 0.16.2: kinds of workouts from other apps that count toward the streak (HealthCard KIND_TEXT)
+  'Runs', 'Outdoors and on a treadmill', 'Rides', 'Outdoors and indoor bikes', 'Swims', 'Pool and open water', 'Cardio machines',
+  'Rower, elliptical, stair climber', 'Strength and HIIT', 'Logged in another app', 'Sports', 'Football, basketball, racket sports, boxing, martial arts',
+  'Climbing', 'Hikes', 'Off by default: some apps call a long walk a hike', 'Yoga, pilates and dance', 'Off by default',
   // 0.5: goal types, help lines and lift names shown through a variable
   'Lift a weight', 'More reps', 'Hold longer', 'Lift a multiple of your bodyweight', 'Powerlifting total', 'DOTS score', 'Bodyweight', 'Body fat',
   'Waist', 'Lean mass', 'Workouts per week', 'Strength', 'Body', 'Habit', 'Squat', 'Bench press', 'Deadlift', 'measure|Neck', 'filter|Yours',

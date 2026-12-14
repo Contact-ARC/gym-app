@@ -21,7 +21,8 @@ export const DEFAULT_BAR = { kg: 20, lb: 45 }
 /** Bars to pick from, down to 0 (an EZ bar or handle you don't count), plus a saved one that's something else */
 export function barChoices (unit = 'kg', saved = null) {
   const list = unit === 'lb' ? [45, 35, 25, 15, 0] : [20, 15, 10, 5, 0]
-  if (saved > 0 && !list.includes(saved)) list.push(saved)
+  // saved: one weight, or several (your barbell plus EZ / Smith bars you've set, 0.17)
+  for (const v of [].concat(saved ?? [])) if (v > 0 && !list.includes(v)) list.push(v)
   return list.sort((a, b) => b - a)
 }
 
@@ -142,7 +143,11 @@ function avg (arr) {
  * @param {boolean}  args.deload     deload week → lighter suggestion (~90%)
  * @param {number}   args.loadFactor explicit multiplier (e.g. 0.9) for deload weeks or a "rough day"
  * @param {string}   args.reason     short label for why it's lighter ("Deload week", "Lighter day")
- * @returns {{ load:number|null, reps:number|null, seconds:number|null, unit:string, text:string, kind:string }}
+ * @returns {{ load:number|null, reps:number|null, seconds:number|null, unit:string, text:string, kind:string,
+ *   prev?: { load, reps, level? } }}
+ *   0.17: load/reps (and level for bands) are the app's suggestion; `prev` is what you'd do keeping last time's weight.
+ *   The workout fills in `prev` when there is one and offers the suggestion with a Use button: it never changes
+ *   your weight by itself (you may be pushing heavier for fewer reps, or it's a deload week).
  */
 export function suggestNext ({ item, exercise, history = [], profile, deload = false, loadFactor = null, reason = '' }) {
   const factor = loadFactor ?? (deload ? 0.9 : 1)
@@ -154,6 +159,8 @@ export function suggestNext ({ item, exercise, history = [], profile, deload = f
   history = history.map(h => ({ ...h, sets: h.sets.filter(isWorkSet).filter(x => x.type !== 'drop' && (x.load == null || sameScale(x, unit))) })).filter(h => h.sets.length)
   const inc = incrementFor(exercise, profile)
   const logType = exercise?.logType || 'weight'
+  // Resistance bands (0.17): logged as reps with the band's level, no weight
+  const band = exercise?.resistance?.kind === 'band'
   // Barbell lifts: suggest totals you can load with your plates (Tools → Plates)
   const setup = logType === 'weight' && unit !== 'pin' ? barSetupFor(exercise, profile) : null
   const onBar = !!setup
@@ -206,7 +213,7 @@ export function suggestNext ({ item, exercise, history = [], profile, deload = f
     if (minSecs >= hi) {
       const nextLoad = logType === 'time' && lastLoad != null ? roundToIncrement(lastLoad + inc, inc) : lastLoad
       return {
-        load: nextLoad, reps: null, seconds: lo, unit, kind: 'up',
+        load: nextLoad, reps: null, seconds: lo, unit, kind: 'up', ...(nextLoad !== lastLoad ? { prev: { load: lastLoad, seconds: hi } } : {}),
         text: lastLoad != null
           ? t('Held {hi}s on every set — add load and restart at {lo}s.', { lo, hi })
           : t('Held {hi}s on every set — make it harder (load or harder variation) and restart at {lo}s.', { lo, hi })
@@ -222,7 +229,9 @@ export function suggestNext ({ item, exercise, history = [], profile, deload = f
     .filter(h => h.sets.length)
 
   if (!sessions.length) {
-    const text = logType === 'bodyweight'
+    const text = band
+      ? t('No history yet — pick a band you could do ~{n} reps with, then do {lo}–{hi} reps. Set its level (1 = lightest).', { lo, hi, n: hi + 2 })
+      : logType === 'bodyweight'
       ? t('No history yet — do {lo}–{hi} reps leaving 1–2 in the tank. Add weight once {hi} is easy.', { lo, hi })
       : otherScale && unit !== 'pin'
         ? t('Your earlier sets here are pin numbers. Pick the weight on the stack you could lift ~{n} times, then do {lo}–{hi} reps.', { lo, hi, n: hi + 2 })
@@ -242,17 +251,40 @@ export function suggestNext ({ item, exercise, history = [], profile, deload = f
   const reps = atLoad.map(s => s.reps)
   const rirs = atLoad.map(s => s.rir).filter(r => r != null)
   const targetSets = item?.sets || reps.length
-  const lastStr = `${lastLoad ? fmtLoad(lastLoad, unit) : t('BW')} × ${reps.join(', ')}`
+  const lastStr = `${lastLoad ? fmtLoad(lastLoad, unit) : (band ? t('Band') : t('BW'))} × ${reps.join(', ')}`
+  // Bands: the band you used last (a level, 1 = lightest)
+  const lastLevel = band ? (atLoad.find(x => x.level != null)?.level ?? last.sets.find(x => x.level != null)?.level ?? null) : null
+  const levelStr = lastLevel != null ? ' · ' + t('band {n}', { n: lastLevel }) : ''
 
   let result
   const allTop = reps.length >= targetSets && reps.every(r => r >= hi)
-  if (allTop) {
+  if (allTop && band && exercise?.resistance?.assist) {
+    // Band-assisted (pull-ups): a lighter band is less help, and no band is the goal
+    const min = exercise?.resistance?.min ?? 1
+    const down = lastLevel != null && lastLevel > min ? lastLevel - 1 : null
+    result = down != null
+      ? { load: 0, reps: lo, level: down, kind: 'up', prev: { load: 0, reps: hi, level: lastLevel }, text: t('Last: {last}. Hit {hi} on every set → a lighter band for less help: band {n}, aim for {lo}+.', { last: lastStr + levelStr, hi, lo, n: down }) }
+      : { load: 0, reps: hi, kind: 'up', text: t('Last: {last}. Hit {hi} on every set with the lightest band → try pull-ups without it.', { last: lastStr + levelStr, hi }) }
+  } else if (allTop && band) {
+    // Bands: a stronger band, back to the bottom of the range
+    const max = exercise?.resistance?.max ?? 5
+    const up = lastLevel != null && lastLevel < max ? lastLevel + 1 : null
+    result = up != null
+      ? { load: 0, reps: lo, level: up, kind: 'up', prev: { load: 0, reps: hi, level: lastLevel }, text: t('Last: {last}. Hit {hi} on every set → step up to band {n}, aim for {lo}+.', { last: lastStr + levelStr, hi, lo, n: up }) }
+      : { load: 0, reps: hi, kind: 'up', text: t('Last: {last}. Hit {hi} on every set → a stronger band, or slow each rep down.', { last: lastStr + levelStr, hi }) }
+  } else if (allTop && logType === 'bodyweight' && !lastLoad) {
+    // Bodyweight: more reps is progress too, so adding weight is only an offer
+    result = {
+      load: round2(inc), reps: lo, kind: 'up', prev: { load: 0, reps: hi },
+      text: t('Last: {last}. Hit {hi} on every set → keep adding reps, or add {jump} (belt, vest or backpack) and aim for {lo}+.', { last: lastStr, hi, lo, jump: fmtLoad(inc, unit) })
+    }
+  } else if (allTop) {
     const easy = rirs.length && avg(rirs) >= 3
     let load = round2((lastLoad || 0) + (easy ? inc * 2 : inc))
     if (onBar && lastLoad) load = snapToPlates(load, bar, plates, 'up') ?? load
     const jump = round2(load - (lastLoad || 0))
     result = {
-      load, reps: lo, kind: 'up',
+      load, reps: lo, kind: 'up', prev: { load: lastLoad, reps: hi },
       text: t(easy ? 'Last: {last}. Hit {hi} on every set with reps to spare → add {jump}, aim for {lo}+.' : 'Last: {last}. Hit {hi} on every set → add {jump}, aim for {lo}+.', { last: lastStr, hi, lo, jump: fmtLoad(jump, unit) })
     }
   } else {
@@ -267,19 +299,23 @@ export function suggestNext ({ item, exercise, history = [], profile, deload = f
     }
     if (lastBelow && prevBelow && lastLoad) {
       result = {
-        load: lighter(roundFrom(lastLoad * 0.9, lastLoad, inc, 'down'), lastLoad), reps: lo, kind: 'down',
+        load: lighter(roundFrom(lastLoad * 0.9, lastLoad, inc, 'down'), lastLoad), reps: lo, kind: 'down', prev: { load: lastLoad, reps: lo },
         text: t('Last: {last}. Below {lo} reps two sessions running → drop ~10% and build back up.', { last: lastStr, lo })
       }
     } else {
       const target = Math.min(hi, Math.max(lo, Math.min(...reps) + 1))
       result = {
-        load: lastLoad, reps: target, kind: 'same',
-        text: t('Last: {last}. Same weight — aim for {n}+ on each set.', { last: lastStr, n: target })
+        load: lastLoad, reps: target, kind: 'same', ...(band && lastLevel != null ? { level: lastLevel } : {}),
+        text: band
+          ? t('Last: {last}. Same band — aim for {n}+ on each set.', { last: lastStr + levelStr, n: target })
+          : t('Last: {last}. Same weight — aim for {n}+ on each set.', { last: lastStr, n: target })
       }
     }
   }
 
   if (factor < 1 && result.load) {
+    // Deload: the lighter weight is the suggestion; you keep last time's unless you take it
+    if (!result.prev) result.prev = { load: result.load, reps: result.reps }
     result.load = lighter(roundFrom(result.load * factor, result.load, inc, 'down'), result.load)
     result.text = t('{why}: {load}, about {pct}% of normal. Stop each set with 3 or more reps left. Last time: {last}.', { why, load: fmtLoad(result.load, unit), pct: Math.round(factor * 100), last: lastStr })
     result.kind = 'deload'
@@ -872,10 +908,14 @@ export const EQUIPMENT = {
   bike: 'Exercise bike (spin, upright or recumbent)',
   airbike: 'Air bike (fan bike)',
   skierg: 'SkiErg',
-  hangboard: 'Hangboard'
+  hangboard: 'Hangboard',
+  bands: 'Resistance bands'
 }
+/** A typical home setup (0.17): bodyweight needs nothing; these are what most people have at home */
+export const HOME_EQUIPMENT = ['dumbbells', 'bands', 'pullup', 'box', 'ball']
 // First match wins for each piece of equipment, so the specific machines come first
 const EQUIP_RULES = [
+  [/resistance band|mini band|loop band/, 'bands'],
   [/hip (ab|ad)duction machine/, 'hipmachine'], [/leg extension/, 'legext'], [/pec deck/, 'pecdeck'],
   [/(chest|shoulder) press machine/, 'pressmachine'], [/hack squat/, 'hacksquat'], [/seated calf/, 'calfmachine'],
   [/assisted pull-up/, 'assisted'], [/back extension/, 'backext'], [/preacher/, 'preacher'], [/dip bars/, 'dips'],
@@ -994,16 +1034,25 @@ export function isEzBar (exercise) {
 
 /**
  * How a lift is loaded with plates, or null (dumbbells, machines…):
- *   barbell → { bar: your bar's weight, hasBar: true, ez: false }
- *   EZ bar  → { bar: 0, hasBar: true, ez: true } — the weight you log is the plates only
+ *   barbell       → { bar: your bar's weight, hasBar: true, ez: false }
+ *   EZ bar, Smith → { bar: its weight in your gym setup (profile.bars), hasBar: true, ez: bar === 0, kind }
+ *                   0 (the default, "don't know") means the weight you log is the plates only
  */
 export function barSetupFor (exercise, profile) {
   if (isBarbellLift(exercise)) {
     const unit = profile?.unit || 'kg'
-    return { bar: profile?.bar ?? DEFAULT_BAR[unit] ?? 0, hasBar: true, ez: false }
+    return { bar: profile?.bar ?? DEFAULT_BAR[unit] ?? 0, hasBar: true, ez: false, kind: 'barbell' }
   }
-  if (isEzBar(exercise)) return { bar: 0, hasBar: true, ez: true }
-  return null
+  const kind = isEzBar(exercise) ? 'ez' : isSmith(exercise) ? 'smith' : null
+  if (!kind) return null
+  const bar = Number(profile?.bars?.[kind]) > 0 ? Number(profile.bars[kind]) : 0
+  return { bar, hasBar: true, ez: bar === 0, kind }
+}
+
+/** Smith machine lifts loaded with plates (0.17: their bar weight can be set per gym) */
+export function isSmith (exercise) {
+  if (!exercise || exercise.loadUnit === 'pin') return false
+  return (exercise.equipment || []).some(e => /smith/i.test(e))
 }
 
 /** Roughly how much working weight earns another warm-up step on a bar. */

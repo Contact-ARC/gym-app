@@ -75,7 +75,7 @@ watch(() => props.modelValue, (open) => {
     Object.assign(form, {
       id: e.id,
       name: e.name || '',
-      kind: e.loadUnit === 'pin' ? 'pin' : e.logType === 'bodyweight' ? 'bodyweight' : e.logType === 'time' ? 'time' : 'weight',
+      kind: e.loadUnit === 'pin' ? 'pin' : e.resistance?.kind === 'band' ? 'band' : e.logType === 'bodyweight' ? 'bodyweight' : e.logType === 'time' ? 'time' : 'weight',
       equip: e.incrementGroup === 'dumbbell' ? 'dumbbells' : (e.equipment || []).includes('barbell') ? 'barbell' : 'other',
       primary: [...(e.primary || [])],
       secondary: [...(e.secondary || [])],
@@ -90,7 +90,7 @@ watch(() => props.modelValue, (open) => {
 
 const kindOptions = computed(() => [
   { label: t('Weight'), value: 'weight' }, { label: t('Machine'), value: 'pin' },
-  { label: t('Bodyweight'), value: 'bodyweight' }, { label: t('Time'), value: 'time' }
+  { label: t('Bodyweight'), value: 'bodyweight' }, { label: t('Band'), value: 'band' }, { label: t('Time'), value: 'time' }
 ])
 const equipOptions = computed(() => [
   { label: t('Barbell'), value: 'barbell' }, { label: t('Dumbbells'), value: 'dumbbells' }, { label: t('Other'), value: 'other' }
@@ -99,6 +99,7 @@ const kindHelp = computed(() => ({
   weight: t('Weight and reps, like a barbell or dumbbell lift.'),
   pin: t('A machine or cable where you log the pin position.'),
   bodyweight: t('Reps with your bodyweight, plus extra weight if you add it.'),
+  band: t('Reps with a resistance band, and which band (1 = lightest).'),
   time: t('A hold or carry, logged in seconds.')
 }[form.kind]))
 
@@ -137,6 +138,8 @@ function save () {
     Object.assign(ex, { logType: 'weight', loadUnit: 'pin', equipment: [] })
   } else if (form.kind === 'bodyweight') {
     Object.assign(ex, { logType: 'bodyweight', incrementGroup: 'dumbbell', equipment: [] })
+  } else if (form.kind === 'band') {
+    Object.assign(ex, { logType: 'bodyweight', equipment: ['resistance band'], resistance: { kind: 'band', min: 1, max: 5 } })
   } else {
     Object.assign(ex, { logType: 'time', equipment: [] })
   }

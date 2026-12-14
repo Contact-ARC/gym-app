@@ -117,7 +117,7 @@ function setText (s) {
   let out = ''
   if (s.seconds) out = load ? `${load} · ${fmtSecs(s.seconds)}` : fmtSecs(s.seconds)
   if (s.seconds) out += levelText(s)
-  else out = load ? `${load} × ${reps ?? '–'}` : t('{n} reps', { n: reps ?? '–' })
+  else out = (load ? `${load} × ${reps ?? '–'}` : t('{n} reps', { n: reps ?? '–' })) + (s.levelKind === 'band' ? levelText(s) : '')
   if (s.rir != null) out += ` @${s.rir}`
   return out
 }

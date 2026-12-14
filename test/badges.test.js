@@ -140,3 +140,17 @@ test('badges (0.14): a 10K week counts once, on the day it crosses 70,000', () =
   const short = evaluateBadges({ sessions: [], unit: 'kg', lifts, steps: steps.map(s => ({ ...s, count: 9000 })) })
   assert.equal(short.stepWeek.count, 0)
 })
+
+test('badges (0.16.2): runs from other apps keep the streak badge going; deload sessions still work', () => {
+  const s = (d, extra = {}) => ({ ...at(`${d}T18:00:00`, [set('bp', 60, 8)]), ...extra })
+  // 4 weeks: 1 gym session each + 1 counted run each → 4 weeks of 2 (streak level 1 needs 4)
+  const sessions = ['2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26'].map((d, i) => s(d, i === 3 ? { plan: { deload: true } } : {}))
+  const outside = ['2026-10-07', '2026-10-14', '2026-10-21', '2026-10-28'].map(d => ({ startedAt: d + 'T12:00:00' }))
+  const without = evaluateBadges({ sessions, unit: 'kg', lifts })
+  assert.equal(without.streak.level, 0)
+  const withRuns = evaluateBadges({ sessions, unit: 'kg', lifts, outside })
+  assert.equal(withRuns.streak.level, 1)
+  assert.equal(withRuns.streak.first, '2026-10-28')
+  assert.equal(withRuns.workouts.value, 4) // runs aren't gym workouts
+  assert.equal(withRuns.deloadWeek.count, 1)
+})

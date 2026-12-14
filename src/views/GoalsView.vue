@@ -138,7 +138,7 @@ import Segmented from '../ui/Segmented.vue'
 import Toggle from '../ui/Toggle.vue'
 import ExercisePicker from '../ui/ExercisePicker.vue'
 import { toast } from '../ui/toast.js'
-import { state, persist, goalsWithProgress, goalCtx, saveGoal, deleteGoal, exercisesById, finishedSessions, weeklyMin } from '../store.js'
+import { state, persist, goalsWithProgress, goalCtx, saveGoal, deleteGoal, exercisesById, finishedSessions, weeklyMin, weeklySessions } from '../store.js'
 import { weekStreak } from '../lib/stats.js'
 import { currentValue, suggestTargets, displayUnit, weeksToGo, EXERCISE_GOALS } from '../lib/goals.js'
 import { weightRate } from '../lib/body.js'
@@ -175,7 +175,7 @@ const TYPE_HELP = {
 const goalRun = computed(() => {
   if (!state.data.goals.some(g => g.type === 'weekly' && !g.archived)) return null
   const [y, m, d] = state.today.split('-').map(Number)
-  return weekStreak(state.data.sessions, new Date(y, m - 1, d, 12), weeklyMin.value)
+  return weekStreak(weeklySessions.value, new Date(y, m - 1, d, 12), weeklyMin.value)
 })
 
 // ── Pace and dates for body goals ──

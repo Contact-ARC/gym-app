@@ -382,11 +382,11 @@ function compact (sets) {
   const groups = []
   for (const s of sets) {
     const g = groups[groups.length - 1]
-    if (!s.seconds && g && !g.timed && g.load === s.load && g.unit === s.unit) g.parts.push(repsOf(s))
+    if (!s.seconds && g && !g.timed && g.load === s.load && g.unit === s.unit && g.level === (s.levelKind === 'band' ? s.level : undefined)) g.parts.push(repsOf(s))
     else if (s.seconds) groups.push({ timed: true, text: setStr(s) })
-    else groups.push({ load: s.load, unit: s.unit, parts: [repsOf(s)] })
+    else groups.push({ load: s.load, unit: s.unit, parts: [repsOf(s)], ...(s.levelKind === 'band' ? { level: s.level, band: s } : {}) })
   }
-  return groups.map(g => g.timed ? g.text : `${g.load ? fmtLoad(g.load, g.unit) : t('BW')} × ${g.parts.join(', ')}`).join(' · ')
+  return groups.map(g => g.timed ? g.text : g.band ? `× ${g.parts.join(', ')}${levelText(g.band)}` : `${g.load ? fmtLoad(g.load, g.unit) : t('BW')} × ${g.parts.join(', ')}`).join(' · ')
 }
 function repsOf (s) {
   const reps = s.repsL != null && s.repsR != null && s.repsL !== s.repsR ? `${s.repsL}/${s.repsR}` : s.reps
@@ -397,6 +397,7 @@ function setStr (s) {
   if (s.seconds) return (s.load ? t('{load} for {s}', { load: fmtLoad(s.load, s.unit), s: fmtSecs(s.seconds) }) : fmtSecs(s.seconds)) + levelText(s)
   const reps = s.repsL != null && s.repsR != null && s.repsL !== s.repsR ? `${s.repsL}/${s.repsR}` : s.reps
   const tag = s.type === 'drop' ? ' ' + t('drop') : ''
+  if (s.levelKind === 'band') return `× ${reps}${levelText(s)}${tag}`
   return `${s.load ? fmtLoad(s.load, s.unit) : t('BW')} × ${reps}${tag}`
 }
 </script>

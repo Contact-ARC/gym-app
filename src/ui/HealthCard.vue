@@ -42,6 +42,11 @@
           <div class="grow"><div>{{ t('Read from other apps') }}</div><div class="t-tiny t-muted">{{ t('Heart rate and calories during workouts, weigh-ins, steps, sleep and workouts from other apps') }}</div></div>
           <Toggle v-model="h.read" :aria-label="t('Read from other apps')" @update:model-value="changed" />
         </div>
+        <!-- 0.16.2: which of those count toward your streak and weekly goal -->
+        <button v-if="h.read" class="group-row" @click="countOpen = true">
+          <div class="grow"><div>{{ t('Count toward your streak') }}</div><div class="t-tiny t-muted">{{ countLine }}</div></div>
+          <Icon name="chevronRight" :size="20" class="t-muted" />
+        </button>
       </div>
       <div class="row btns">
         <button class="btn btn-soft grow" @click="openHealthSettings"><Icon name="adjust" />{{ t('Permissions') }}</button>
@@ -49,6 +54,16 @@
       </div>
       <button class="btn btn-ghost btn-block off" @click="offOpen = true">{{ t('Disconnect') }}</button>
     </template>
+
+    <Sheet v-model="countOpen" :title="t('Count toward your streak')">
+      <p class="t-small t-muted">{{ t('Workouts your watch or other apps record count toward your streak and your weekly goal, like a gym workout, when they last {n} minutes or more. They don\'t count as gym workouts for badges or progress. Walks never count.', { n: OUTSIDE_MIN_MINUTES }) }}</p>
+      <div class="group">
+        <label v-for="k in KIND_ORDER" :key="k" class="group-row">
+          <div class="grow"><div>{{ t(KIND_TEXT[k][0]) }}</div><div class="t-tiny t-muted">{{ t(KIND_TEXT[k][1]) }}</div></div>
+          <Toggle :model-value="kinds.includes(k)" :aria-label="t(KIND_TEXT[k][0])" @update:model-value="(v) => setKind(k, v)" />
+        </label>
+      </div>
+    </Sheet>
 
     <Sheet v-model="offOpen" :title="t('Disconnect Health Connect?')">
       <p class="t-body">{{ t("The app stops sending and reading, and Health Connect forgets its permissions. What was already sent stays in Health Connect: you can delete it there (Health Connect → App permissions → Gym Crew → Delete app data).") }}</p>
@@ -67,7 +82,8 @@ import Icon from './Icon.vue'
 import Sheet from './Sheet.vue'
 import Toggle from './Toggle.vue'
 import { toast } from './toast.js'
-import { persist } from '../store.js'
+import { state, persist } from '../store.js'
+import { OUTSIDE_KINDS, OUTSIDE_MIN_MINUTES, outsideKinds } from '../lib/outside.js'
 import {
   health, healthSupported, healthSettings, healthOn, refreshStatus, connectHealth, disconnectHealth, runHealth,
   openHealthSettings, openHealthStore, missingPermissions
@@ -77,6 +93,34 @@ import { t } from '../i18n/index.js'
 const h = healthSettings
 const on = healthOn
 const offOpen = ref(false)
+
+// Which workouts from other apps count toward the streak and weekly goal (lib/outside.js)
+const countOpen = ref(false)
+const KIND_ORDER = Object.keys(OUTSIDE_KINDS)
+const KIND_TEXT = {
+  runs: ['Runs', 'Outdoors and on a treadmill'],
+  rides: ['Rides', 'Outdoors and indoor bikes'],
+  swims: ['Swims', 'Pool and open water'],
+  cardio: ['Cardio machines', 'Rower, elliptical, stair climber'],
+  strength: ['Strength and HIIT', 'Logged in another app'],
+  sports: ['Sports', 'Football, basketball, racket sports, boxing, martial arts'],
+  climbing: ['Climbing', 'Logged in another app'],
+  hiking: ['Hikes', 'Off by default: some apps call a long walk a hike'],
+  flow: ['Yoga, pilates and dance', 'Off by default']
+}
+const kinds = computed(() => outsideKinds(state.data.settings))
+const countLine = computed(() => {
+  const k = kinds.value
+  if (!k.length) return t('Nothing from other apps counts')
+  const names = k.map(x => t(KIND_TEXT[x][0]))
+  return names.length > 3 ? t('{list} and {n} more', { list: names.slice(0, 3).join(', '), n: names.length - 3 }) : names.join(', ')
+})
+function setKind (k, on) {
+  const next = new Set(kinds.value)
+  if (on) next.add(k); else next.delete(k)
+  state.data.settings.outsideKinds = KIND_ORDER.filter(x => next.has(x))
+  persist()
+}
 
 onMounted(() => { refreshStatus() })
 

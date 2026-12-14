@@ -332,6 +332,7 @@ function setText (s) {
   if (s.seconds) return (s.load ? t('{load} for {s}', { load: fmtLoad(s.load, s.unit), s: fmtSecs(s.seconds) }) : fmtSecs(s.seconds)) + levelText(s)
   const reps = s.repsL != null && s.repsR != null && s.repsL !== s.repsR ? `${s.repsL}/${s.repsR}` : s.reps
   const tag = TAGS[s.type] && s.type !== 'warmup' ? ` (${t(TAGS[s.type])})` : ''
+  if (s.levelKind === 'band') return `× ${reps}${levelText(s)}${tag}`
   return `${s.load ? fmtLoad(s.load, s.unit) : t('BW')} × ${reps}${tag}`
 }
 
@@ -356,6 +357,7 @@ function setsFor (id) {
     if (s.seconds) return (s.load ? t('{load} for {s}', { load: fmtLoad(s.load, s.unit), s: fmtSecs(s.seconds) }) : fmtSecs(s.seconds)) + levelText(s)
     const reps = s.repsL != null && s.repsR != null && s.repsL !== s.repsR ? `${s.repsL}/${s.repsR}` : s.reps
     const tag = TAGS[s.type] ? ` (${t(TAGS[s.type])})` : ''
+    if (s.levelKind === 'band') return `× ${reps}${levelText(s)}${tag}`
     return `${s.load ? fmtLoad(s.load, s.unit) : t('BW')} × ${reps}${tag}`
   }).join(',  ')
 }

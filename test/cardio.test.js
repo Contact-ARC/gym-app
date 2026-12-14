@@ -42,7 +42,7 @@ test('cardio: suggestions in minutes', () => {
 test('EZ bar: plates only, half a side each', () => {
   const ez = { id: 'ez-bar-curl', logType: 'weight', equipment: ['EZ bar'] }
   assert.ok(isEzBar(ez))
-  assert.deepEqual(barSetupFor(ez, { unit: 'kg', bar: 20 }), { bar: 0, hasBar: true, ez: true })
+  assert.deepEqual(barSetupFor(ez, { unit: 'kg', bar: 20 }), { bar: 0, hasBar: true, ez: true, kind: 'ez' })
   assert.deepEqual(platesPerSide(10, 0, [25, 20, 15, 10, 5, 2.5, 1.25]).perSide, [5])
   // Suggestions are weights you can load: pairs of plates
   const item = { exerciseId: ez.id, sets: 3, repRange: [8, 12] }

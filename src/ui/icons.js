@@ -124,6 +124,8 @@ export {
   mdiFireCircle as burn,
   // 0.15.2: workout header, your progress with this exercise
   mdiTrendingUp as trendUp,
+  // 0.17: Settings, equipment "At home"
+  mdiHomeOutline as home,
   // 0.14
   mdiDumbbell as dumbbell,
   mdiWeightKilogram as plate

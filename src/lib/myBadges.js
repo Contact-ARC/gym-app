@@ -1,6 +1,6 @@
 // Your badges, worked out from your data (see lib/badges.js for the rules). Recomputed only when
 // something that counts changes, so screens can call myBadges() freely.
-import { state, streakRule, weeklyMin, days } from '../store.js'
+import { state, streakRule, weeklyMin, days, outsideWorkouts } from '../store.js'
 import { evaluateBadges, badgeChanges, BADGE_BY_ID } from './badges.js'
 import { convertLoad } from './training.js'
 import { DEFAULT_LIFTS } from './goals.js'
@@ -27,7 +27,9 @@ function inputs (sessions = state.data.sessions) {
     goalDates: (state.data.goals || []).map(g => g.doneAt).filter(Boolean),
     streakMin: streakRule.value,
     // 0.14: activity badges from what Health Connect gave this phone
-    ...healthInputs()
+    ...healthInputs(),
+    // 0.16.2: runs, rides… from other apps that count toward the streak
+    outside: outsideWorkouts.value
   }
 }
 
@@ -57,7 +59,7 @@ function signature (inp) {
   return [
     inp.sessions.length, sets, last, inp.unit, JSON.stringify(inp.lifts), inp.bodyweights.length, inp.bodyweights.at(-1)?.kg,
     inp.weekTarget, inp.challengeDates.length, inp.goalDates.length, inp.streakMin,
-    state.data.settings.climbing?.legacyGymId, kcal, steps, inp.steps.length, inp.sleep.length, inp.sleep.reduce((a, n) => a + (n.minutes || 0), 0), inp.others.length, inp.healthUsed
+    state.data.settings.climbing?.legacyGymId, kcal, steps, inp.steps.length, inp.sleep.length, inp.sleep.reduce((a, n) => a + (n.minutes || 0), 0), inp.others.length, inp.healthUsed, inp.outside.length
   ].join('|')
 }
 

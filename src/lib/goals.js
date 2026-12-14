@@ -130,7 +130,8 @@ export function currentValue (goal, ctx) {
     }
     case 'weekly': {
       const wk = weekStart(today)
-      return sessionsBetween(ctx.sessions, wk, addDays(wk, 7)).length
+      // Runs, rides… from other apps count too (0.16.2)
+      return sessionsBetween([...ctx.sessions, ...(ctx.outside || [])], wk, addDays(wk, 7)).length
     }
   }
   return null
@@ -205,7 +206,7 @@ export function suggestTargets (draft, ctx) {
     case 'weekly': {
       const today = ctx.today || new Date()
       const wk = weekStart(today)
-      const n = sessionsBetween(ctx.sessions, addDays(wk, -28), wk).length
+      const n = sessionsBetween([...ctx.sessions, ...(ctx.outside || [])], addDays(wk, -28), wk).length
       const avg = Math.round(n / 4)
       return { current: avg, options: [Math.max(2, avg), Math.max(3, avg + 1)].filter((v, i, a) => a.indexOf(v) === i), basis: 'average' }
     }

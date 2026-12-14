@@ -137,13 +137,16 @@
             <button class="btn btn-sm btn-ghost" @click="changeSettingsElsewhere">{{ t('Change') }}</button>
           </div>
 
+          <!-- 0.17: the app suggests; your weight only changes when you tap Use -->
           <div v-if="adjustNow" class="hint adj" :class="`k-${adjustNow.kind}`" role="status">
             <Icon :name="adjustNow.kind" :size="18" />
-            <span>{{ adjustText }}</span>
+            <span class="grow">{{ adjustText }}</span>
+            <button v-if="adjustDiffers" class="btn btn-sm btn-soft use-btn" @click="useAdjust">{{ t('Use') }}</button>
           </div>
           <div v-else class="hint" :class="`k-${sugg.kind}`">
             <Icon :name="suggIcon" :size="18" />
-            <span>{{ sugg.text }}</span>
+            <span class="grow">{{ sugg.text }}</span>
+            <button v-if="suggDiffers" class="btn btn-sm btn-soft use-btn" @click="useSugg">{{ t('Use {what}', { what: suggWhat }) }}</button>
           </div>
           <p v-if="state.data.exerciseNotes[item.exerciseId]" class="t-small mini-note">
             <Icon name="note" :size="16" /> {{ state.data.exerciseNotes[item.exerciseId] }}
@@ -223,12 +226,13 @@
             <CardioFields v-if="isCardio" :c="draft" :unit="profile.unit" />
             <Stepper v-else-if="isTimed && timedInMin" v-model="draftMinutes" :label="t('Minutes')" :step="0.5" :min="0" :decimals="true" />
             <Stepper v-else-if="isTimed" v-model="draft.seconds" :label="t('Seconds')" :step="5" :min="0" :format="(v) => String(Math.round(v))" />
-            <Stepper v-if="resistance" v-model="draft.level" :label="levelLabel" :step="1" :min="resistance.min" :max="resistance.max" size="md" />
             <div v-else-if="split" class="split">
               <Stepper v-model="draft.repsL" :label="t('Left reps')" :step="1" :min="0" size="md" />
               <Stepper v-model="draft.repsR" :label="t('Right reps')" :step="1" :min="0" size="md" />
             </div>
             <Stepper v-else v-model="draft.reps" class="reps-input" :label="ex?.perSide ? t('Reps per side') : t('Reps')" :step="1" :min="0" />
+            <!-- Bikes and rowers: level or damper; bands: which band (1 = lightest) -->
+            <Stepper v-if="resistance" v-model="draft.level" :label="levelLabel" :step="1" :min="resistance.min" :max="resistance.max" size="md" />
             <button v-if="ex?.perSide && !isTimed" class="link-btn t-small" @click="toggleSplit">
               {{ split ? t('Same reps on both sides') : t('Different reps on each side?') }}
             </button>
@@ -394,7 +398,7 @@
         <CardioFields v-if="isCardio" :c="editDraft" :unit="profile.unit" size="md" />
         <Stepper v-else-if="isTimed && timedInMin" v-model="editMinutes" :label="t('Minutes')" :step="0.5" :min="0" :decimals="true" size="md" />
         <Stepper v-else-if="isTimed" v-model="editDraft.seconds" :label="t('Seconds')" :step="5" :min="0" size="md" />
-        <Stepper v-if="resistance && isTimed" v-model="editDraft.level" :label="levelLabel" :step="1" :min="resistance.min" :max="resistance.max" size="md" />
+        <Stepper v-if="resistance" v-model="editDraft.level" :label="levelLabel" :step="1" :min="resistance.min" :max="resistance.max" size="md" />
         <div v-else-if="editDraft.repsL != null" class="split">
           <Stepper v-model="editDraft.repsL" :label="t('Left reps')" :step="1" :min="0" size="md" />
           <Stepper v-model="editDraft.repsR" :label="t('Right reps')" :step="1" :min="0" size="md" />
@@ -648,10 +652,15 @@ const inc = computed(() => incrementFor(ex.value, profile.value))
 const isTimed = computed(() => !!item.value?.durationSec || isCardio.value)
 const isCardio = computed(() => ex.value?.logType === 'cardio')
 const isBodyweight = computed(() => ex.value?.logType === 'bodyweight')
-const showLoad = computed(() => !isTimed.value || !!ex.value?.loadable)
+// 0.17: weighted exercises you can also do with just your bodyweight (lunges, split squats…): 0 = bodyweight
+const bwOk = computed(() => isBodyweight.value || !!ex.value?.bodyweightOk)
+// Resistance bands: reps and which band, no weight
+const isBand = computed(() => ex.value?.resistance?.kind === 'band')
+const showLoad = computed(() => (!isTimed.value || !!ex.value?.loadable) && !isBand.value)
 const loadLabel = computed(() => {
   if (unit.value === 'pin') return t('Pin')
   if (isBodyweight.value) return t('Added weight')
+  if (ex.value?.bodyweightOk) return t('Weight (0 = bodyweight)')
   if (barSetup.value?.ez) return t('Plates, not the bar')
   if (isCardio.value) return t('Weight you carry')
   if (ex.value?.incrementGroup === 'dumbbell') {
@@ -742,6 +751,7 @@ function repsText (s) {
 function setText (s) {
   if (s.cardio) return cardioText(s, profile.value.unit)
   if (s.seconds) return (s.load ? t('{load} for {s}', { load: s.load, s: fmtSecs(s.seconds) }) : fmtSecs(s.seconds)) + levelText(s)
+  if (s.levelKind === 'band') return `× ${repsText(s)}${levelText(s)}`
   const load = s.unit === 'pin' ? `P${s.load}` : (s.load ? String(s.load) : t('BW'))
   return `${load} × ${repsText(s)}`
 }
@@ -765,12 +775,43 @@ const sugg = computed(() => {
 })
 const suggIcon = computed(() => ({ up: 'up', down: 'down', deload: 'deload', start: 'start' }[sugg.value.kind] || 'same'))
 
+// The suggestion as a "Use" button, when it differs from what's filled in (before the first set)
+const suggDiffers = computed(() => {
+  const s = sugg.value
+  if (!s.prev || editingFinished.value || planLogged(current.value).length) return false
+  const d = draft.value
+  return (s.load != null && s.load !== d.load) || (s.reps != null && !isTimed.value && s.reps !== d.reps) || (s.level != null && s.level !== d.level)
+})
+const suggWhat = computed(() => {
+  const s = sugg.value
+  if (s.level != null && isBand.value) return t('band {n}', { n: s.level })
+  if (s.load == null) return ''
+  return unit.value === 'pin' ? `P${s.load}` : fmtLoad(s.load, unit.value)
+})
+function useSugg () {
+  const s = sugg.value
+  const d = draft.value
+  if (s.load != null) d.load = s.load
+  if (s.reps != null && !isTimed.value) d.reps = s.reps
+  if (s.seconds != null && isTimed.value) d.seconds = s.seconds
+  if (s.level != null) d.level = s.level
+  tap()
+}
+
 // ── Weight for the next set, from how the last one went ──
 const adjust = reactive({})
 const adjustNow = computed(() => {
   const a = adjust[`${current.value}:${item.value?.exerciseId}`]
   return a && a.set === planLogged(current.value).length + 1 ? a : null
 })
+const adjustDiffers = computed(() => !!adjustNow.value && (adjustNow.value.load !== draft.value.load || adjustNow.value.reps !== draft.value.reps))
+function useAdjust () {
+  const a = adjustNow.value
+  if (!a) return
+  draft.value.load = a.load
+  draft.value.reps = a.reps
+  tap()
+}
 const adjustText = computed(() => {
   const a = adjustNow.value
   if (!a) return ''
@@ -804,19 +845,21 @@ const draft = computed(() => {
     const done = planLogged(current.value)
     const last = done[done.length - 1]
     const s = sugg.value
+    // 0.17: what you did last time when the app would change it (its suggestion has a Use button)
+    const keep = s.prev
     drafts[key] = {
       // Nothing to go on: a bar lift starts at the bar
-      load: last ? last.load : (s.load ?? (isBodyweight.value ? 0 : barFloor.value)),
-      reps: last ? last.reps : (s.reps ?? null),
+      load: last ? last.load : (keep ? keep.load : (s.load ?? (isBodyweight.value || isBand.value ? 0 : barFloor.value))),
+      reps: last ? last.reps : (keep?.reps ?? s.reps ?? null),
       repsL: last?.repsL ?? null,
       repsR: last?.repsR ?? null,
-      seconds: last ? last.seconds : (s.seconds ?? item.value?.durationSec?.[0] ?? null),
+      seconds: last ? last.seconds : (keep?.seconds ?? s.seconds ?? item.value?.durationSec?.[0] ?? null),
       rir: null,
       type: null,
       // Cardio: speed (km/h) and incline from your last bout, or a sensible start
       ...(isCardio.value ? cardioDraft(last) : {}),
       // Bikes, rowers: the level (or damper) you used last time
-      level: resistance.value ? lastLevel(last) : null
+      level: resistance.value ? (last?.level ?? keep?.level ?? s.level ?? lastLevel(last)) : null
     }
   }
   return drafts[key]
@@ -838,9 +881,9 @@ function cardioDraft (last) {
 // Cardio machines with a difficulty level or damper ("resistance" in the exercise data: bikes 1–40, rowers 1–10)
 const resistance = computed(() => {
   const r = ex.value?.resistance
-  return r ? { kind: r.kind || 'level', min: r.min ?? 1, max: r.max ?? 40 } : null
+  return r ? { kind: r.kind || 'level', min: r.min ?? 1, max: r.max ?? (r.kind === 'band' ? 5 : 40) } : null
 })
-const levelLabel = computed(() => (resistance.value?.kind === 'damper' ? t('Damper') : t('Level')))
+const levelLabel = computed(() => (resistance.value?.kind === 'damper' ? t('Damper') : resistance.value?.kind === 'band' ? t('Band (1 = lightest)') : t('Level')))
 function lastLevel (last) {
   if (last?.level != null) return last.level
   for (const h of historyFor(item.value.exerciseId, session.value.id)) {
@@ -973,10 +1016,10 @@ watch(current, () => { warmOpen.value = planLogged(current.value).length === 0 }
 
 // ── Logging ────────────────────────────────────────────────
 // Weighted exercises need a real weight (a 0 here would be saved as a bodyweight set and skew the history)
-const needsWeight = computed(() => showLoad.value && !isBodyweight.value && !isTimed.value && !(draft.value.load > 0))
+const needsWeight = computed(() => showLoad.value && !bwOk.value && !isTimed.value && !(draft.value.load > 0))
 const canLog = computed(() => {
   if (isTimed.value) return draft.value.seconds > 0
-  const loadOk = !showLoad.value || isBodyweight.value || draft.value.load > 0
+  const loadOk = !showLoad.value || bwOk.value || draft.value.load > 0
   const repsOk = split.value ? (draft.value.repsL > 0 || draft.value.repsR > 0) : draft.value.reps > 0
   return loadOk && repsOk
 })
@@ -999,13 +1042,13 @@ function logNow () {
     exerciseId: it.exerciseId,
     itemIndex: i,
     setIndex: planLogged(i).length,
-    load: showLoad.value ? (d.load ?? null) : null,
+    load: showLoad.value ? (d.load ?? (bwOk.value ? 0 : null)) : (isBand.value ? 0 : null),
     unit: unit.value,
     reps: isTimed.value ? null : (split.value ? Math.min(d.repsL ?? 0, d.repsR ?? 0) : d.reps),
     ...sideReps,
     seconds: isTimed.value ? d.seconds : null,
     ...(isCardio.value ? { cardio: cardioOf(d) } : {}),
-    ...(resistance.value && d.level != null ? { level: d.level } : {}),
+    ...(resistance.value && d.level != null ? { level: d.level, ...(isBand.value ? { levelKind: 'band' } : {}) } : {}),
     rir: isTimed.value ? null : d.rir,
     ...(d.type ? { type: d.type } : {})
   })
@@ -1022,8 +1065,7 @@ function logNow () {
       ...(barSetup.value ? { bar: barSetup.value.bar, plates: platesFor(profile.value) } : {})
     })
     if (adj) {
-      d.load = adj.load
-      d.reps = adj.reps
+      // 0.17: a suggestion with a Use button; the next set keeps this set's weight until you take it
       adjust[slot] = { ...adj, set: planLogged(i).length + 1, rir: row.rir, did: row.reps, range: it.repRange, target: session.value.plan?.deload ? 3 : (session.value.plan?.rir ?? 2) }
     } else delete adjust[slot]
   } else delete adjust[slot]
@@ -1039,7 +1081,7 @@ function logNow () {
     const last = work[work.length - 1]
     const s = sugg.value
     if (last) { d.load = last.load; d.reps = last.reps; d.seconds = last.seconds }
-    else { d.load = s.load ?? d.load; d.reps = s.reps ?? d.reps }
+    else { const k = s.prev || s; d.load = k.load ?? d.load; d.reps = k.reps ?? d.reps }
   }
   if (planLogged(i).length === 1) warmOpen.value = false
   const record = prSets.value.has(row.id)
@@ -1484,6 +1526,9 @@ watch(() => (tgItem.value == null ? null : [tgItem.value, draft.value?.load, mac
 }
 .notif-warn .icon-btn.sm { width: 36px; height: 36px; }
 .hint.adj.k-up { background: var(--ok-soft); }
+.hint { flex-wrap: wrap; }
+.hint .grow { flex: 1 1 60%; min-width: 0; }
+.use-btn { flex: 0 0 auto; margin-left: auto; align-self: center; white-space: nowrap; }
 .hint.adj.k-down { background: var(--warn-soft); }
 .mini-note { display: flex; gap: 6px; align-items: flex-start; margin: 10px 2px 0; }
 
